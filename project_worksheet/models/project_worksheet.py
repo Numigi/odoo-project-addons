@@ -1,4 +1,5 @@
-# License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl.html).
+# © Numigi (tm) and all its contributors (https://numigi.com/r/home)
+# License LGPL-3.0 or later (http://www.gnu.org/licenses/lgpl).
 
 import json
 from datetime import timedelta
@@ -127,6 +128,18 @@ class ProjectWorksheet(models.Model):
         store=True,
     )
 
+    admin_treatment_state = fields.Selection(
+        selection=[
+            ("to_process", "To Process"),
+            ("processed", "Processed"),
+        ],
+        string="Administrative Processing",
+        default="to_process",
+        required=True,
+        tracking=True,
+        copy=False,
+    )
+
     @api.depends("project_id.sale_order_id.partner_shipping_id")
     def _compute_shipping_partner_id(self):
         for worksheet in self:
@@ -153,8 +166,6 @@ class ProjectWorksheet(models.Model):
         if view_type == "form" and not self.env.user.has_group(
             "project_worksheet.group_project_worksheet_manager"
         ):
-            # Only managers may create a contact inline: forbid the inline
-            # creation of a client approver for regular worksheet users.
             doc = etree.XML(result["arch"])
             for node in doc.xpath("//field[@name='partner_approver_id']"):
                 options = json.loads(node.get("options") or "{}")
@@ -174,7 +185,6 @@ class ProjectWorksheet(models.Model):
 
     @api.onchange("project_id")
     def _onchange_project_id(self):
-        # Clear project-dependent fields when the project changes
         self.line_ids = False
         self.partner_approver_id = False
 
@@ -212,19 +222,19 @@ class ProjectWorksheet(models.Model):
             self._raise_same_week_error()
 
     def _has_both_dates(self):
-        # Ensure both dates are set before performing calendar calculations
         return bool(self.date_start and self.date_end)
 
     def _is_same_week(self):
-        # Extract ISO year and ISO week number to compare calendar weeks
         start_iso = self.date_start.isocalendar()
         end_iso = self.date_end.isocalendar()
         return start_iso[0] == end_iso[0] and start_iso[1] == end_iso[1]
 
     def _raise_same_week_error(self):
         raise ValidationError(
-            _("The period start and end dates must fall within the same "
-              "calendar week (Monday to Sunday).")
+            _(
+                "The period start and end dates must fall within the same "
+                "calendar week (Monday to Sunday)."
+            )
         )
 
     def _validate_no_overlap(self):
@@ -232,7 +242,6 @@ class ProjectWorksheet(models.Model):
             self._raise_overlap_error()
 
     def _has_overlapping_worksheet(self):
-        # Query the database to find any overlapping worksheet for the same context
         domain = self._get_overlap_domain()
         return bool(self.search_count(domain))
 
@@ -251,17 +260,15 @@ class ProjectWorksheet(models.Model):
         )
 
     def action_reset_to_draft(self):
-        """ Allow supervisor to reset the worksheet to waiting approval state. """
         self.ensure_one()
         self._check_reset_rights()
         self._process_timesheets_for_reset()
         self._invalidate_access_token()
-        self.write({"state": "new"})
+        self.write({"state": "new",
+                    "admin_treatment_state": "to_process"
+                    })
 
     def _check_reset_rights(self):
-        # Before client approval (new/open/pending), the supervisor may still
-        # reset the worksheet to correct the hours, even once transmitted.
-        # Once approved (confirmed), the action is reserved to a manager.
         if self._is_worksheet_confirmed():
             self._check_user_is_manager()
         else:
@@ -308,16 +315,16 @@ class ProjectWorksheet(models.Model):
 
     def _raise_locked_timesheet_error(self):
         raise UserError(
-            _("Some timesheets are already locked. "
-              "A timesheet administrator must unlock them first.")
+            _(
+                "Some timesheets are already locked. "
+                "A timesheet administrator must unlock them first."
+            )
         )
 
     def _unlink_timesheets(self):
-        # Bypass timesheet deletion restrictions during worksheet reset
         self.timesheet_ids.sudo().with_context(bypass_worksheet_lock=True).unlink()
 
     def _invalidate_access_token(self):
-        # Clear token so previously sent client links become invalid
         self.access_token = False
 
     def action_open(self):
@@ -328,7 +335,6 @@ class ProjectWorksheet(models.Model):
         self.write({"state": "open"})
 
     def _check_supervisor_or_manager_rights(self):
-        # Ensure the action is only performed by the assigned supervisor or a manager
         if not self._is_user_manager() and not self._is_current_user_supervisor():
             self._raise_supervisor_access_error()
 
@@ -359,15 +365,59 @@ class ProjectWorksheet(models.Model):
         })
 
     def _subscribe_worksheet_followers(self):
-        # When submitting for approval, add the client, the supervisor and
-        # the approver as followers of the worksheet.
         self.ensure_one()
-        partners = self.partner_id | self.partner_approver_id
-        supervisor_partner = self.supervisor_id.user_id.partner_id
+        self._unsubscribe_client_company()
+        followers = self._get_submission_followers()
+        if followers:
+            self.message_subscribe(partner_ids=followers.ids)
+
+    def _unsubscribe_client_company(self):
+        client_partner = self._get_client_company_partner()
+        if client_partner:
+            self.message_unsubscribe(partner_ids=client_partner.ids)
+
+    def _get_client_company_partner(self):
+        if not self.partner_id:
+            return self.env["res.partner"]
+        return self.partner_id.commercial_partner_id
+
+    def _get_submission_followers(self):
+        followers = self.partner_approver_id
+        supervisor_partner = self._get_supervisor_partner()
         if supervisor_partner:
-            partners |= supervisor_partner
-        if partners:
-            self.message_subscribe(partner_ids=partners.ids)
+            followers |= supervisor_partner
+        extra_partner = self._get_extra_recipient_partner()
+        if extra_partner:
+            followers |= extra_partner
+        client_partner = self._get_client_company_partner()
+        if client_partner:
+            followers -= client_partner
+        return followers
+
+    def _get_supervisor_partner(self):
+        return self.supervisor_id.user_id.partner_id
+
+    def _get_extra_recipient_partner(self):
+        extra_email = self._get_extra_email_from_context()
+        if not extra_email:
+            return self.env["res.partner"]
+        partner = self._find_partner_by_email(extra_email)
+        if partner:
+            return partner
+        return self._create_partner_from_email(extra_email)
+
+    def _get_extra_email_from_context(self):
+        raw_email = self.env.context.get("worksheet_extra_email")
+        if not raw_email or not isinstance(raw_email, str):
+            return False
+        cleaned = raw_email.strip()
+        return cleaned or False
+
+    def _find_partner_by_email(self, email):
+        return self.env["res.partner"].search([("email", "=ilike", email)], limit=1)
+
+    def _create_partner_from_email(self, email):
+        return self.env["res.partner"].create({"name": email, "email": email})
 
     def action_remind_client(self):
         self.ensure_one()
@@ -448,7 +498,6 @@ class ProjectWorksheet(models.Model):
         return self.env.ref("project_worksheet.email_template_worksheet_confirmed").id
 
     def _post_confirmation_message(self, template_id):
-        # Post the message using the appropriate user context
         record = self._get_mail_sender_record()
         record.message_post_with_template(
             template_id,
@@ -457,7 +506,6 @@ class ProjectWorksheet(models.Model):
         )
 
     def _get_mail_sender_record(self):
-        # Use root user (OdooBot) if the client is the one confirming the worksheet
         if self.approval_source == "client":
             return self._get_root_user_record()
         return self

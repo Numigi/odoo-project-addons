@@ -42,6 +42,7 @@
                        decoration-info="state == 'open'"
                        decoration-warning="state == 'pending'"
                        decoration-success="state == 'confirmed'"/>
+                <field name="admin_treatment_state" />
             </tree>
         </field>
     </record>
@@ -105,6 +106,8 @@
                             <field name="company_id"
                                    attrs="{'readonly': [('state', '!=', 'new')]}"
                                    groups="base.group_multi_company"/>
+                            <field name="admin_treatment_state"
+                                   attrs="{'readonly': [('state', '!=', 'confirmed')]}"/>
                         </group>
                         <group>
                             <field name="project_id"
