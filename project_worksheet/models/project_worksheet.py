@@ -128,6 +128,18 @@ class ProjectWorksheet(models.Model):
         store=True,
     )
 
+    admin_treatment_state = fields.Selection(
+        selection=[
+            ("to_process", "To Process"),
+            ("processed", "Processed"),
+        ],
+        string="Administrative Processing",
+        default="to_process",
+        required=True,
+        tracking=True,
+        copy=False,
+    )
+
     @api.depends("project_id.sale_order_id.partner_shipping_id")
     def _compute_shipping_partner_id(self):
         for worksheet in self:
@@ -252,7 +264,9 @@ class ProjectWorksheet(models.Model):
         self._check_reset_rights()
         self._process_timesheets_for_reset()
         self._invalidate_access_token()
-        self.write({"state": "new"})
+        self.write({"state": "new",
+                    "admin_treatment_state": "to_process"
+                    })
 
     def _check_reset_rights(self):
         if self._is_worksheet_confirmed():
