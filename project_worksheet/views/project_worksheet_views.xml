@@ -10,17 +10,31 @@
                 <field name="project_id"/>
                 <field name="supervisor_id"/>
                 <field name="partner_id"/>
+                <field name="admin_treatment_state"/>
 
                 <filter string="New" name="state_new" domain="[('state', '=', 'new')]"/>
                 <filter string="Open" name="state_open" domain="[('state', '=', 'open')]"/>
                 <filter string="Pending Approval" name="state_pending" domain="[('state', '=', 'pending')]"/>
                 <filter string="Confirmed" name="state_confirmed" domain="[('state', '=', 'confirmed')]"/>
+                 <separator/>
+                <filter
+                    name="admin_to_process"
+                    string="To Process"
+                    domain="[('state', '=', 'confirmed'), ('admin_treatment_state', '=', 'to_process')]"
+                />
+                     <filter
+                    name="admin_processed"
+                    string="Processed"
+                    domain="[('admin_treatment_state', '=', 'processed')]"
+                />
 
                 <separator/>
                 <group expand="0" string="Group By">
                     <filter string="Project" name="group_by_project" context="{'group_by': 'project_id'}"/>
                     <filter string="Supervisor" name="group_by_supervisor" context="{'group_by': 'supervisor_id'}"/>
                     <filter string="Status" name="group_by_state" context="{'group_by': 'state'}"/>
+                    <filter string="Administratif Treatment" name="group_by_admin_state"
+                            context="{'group_by': 'admin_treatment_state'}"/>
                 </group>
             </search>
         </field>
@@ -42,6 +56,7 @@
                        decoration-info="state == 'open'"
                        decoration-warning="state == 'pending'"
                        decoration-success="state == 'confirmed'"/>
+                <field name="admin_treatment_state" />
             </tree>
         </field>
     </record>
@@ -105,6 +120,8 @@
                             <field name="company_id"
                                    attrs="{'readonly': [('state', '!=', 'new')]}"
                                    groups="base.group_multi_company"/>
+                            <field name="admin_treatment_state"
+                                   attrs="{'readonly': [('state', '!=', 'confirmed')]}"/>
                         </group>
                         <group>
                             <field name="project_id"
@@ -147,10 +164,7 @@
                                     <field name="date"/>
                                     <field name="employee_id"  options="{'no_create': True}" />
                                     <field name="project_id" invisible="1"/>
-                                    <field name="task_id" domain="[
-                                        ('project_id', '=', parent.project_id),
-                                        ('stage_id.allow_timesheet', '=', True)
-                                    ]"/>
+                                    <field name="task_id" domain="[('project_id', '=', parent.project_id)]"/>
                                     <field name="name"/>
                                     <field name="unit_amount" widget="timesheet_uom" sum="Total Hours"/>
                                 </tree>
