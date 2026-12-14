@@ -55,11 +55,11 @@ class TestProjectWorksheet(TransactionCase):
             "date": fields.Date.today(),
         })
 
-    def _create_stage(self, name, allow_timesheets):
+    def _create_stage(self, name, allow_timesheet):
         # Adjust field name if a custom boolean field governs stage timesheet validation
         return self.env["project.task.type"].create({
             "name": name,
-            "allow_timesheets": allow_timesheets,
+            "allow_timesheet": allow_timesheet,
         })
 
     def test_worksheet_total_hours(self):
