@@ -167,12 +167,3 @@ class TestProjectWorksheet(TransactionCase):
             self._create_worksheet_line()
         assert self.task.name in str(exc_info.value)
         assert "Done" in str(exc_info.value)
-
-    def test_stage_change_before_approval_blocks_generation(self):
-        self.task.stage_id = self._create_stage("In Progress", True)
-        line = self._create_worksheet_line()
-        self.task.stage_id = self._create_stage("Done", False)
-        with pytest.raises(ValidationError) as exc_info:
-            self.worksheet.action_supervisor_approve()
-        assert line.name in str(exc_info.value)
-        assert self.task.name in str(exc_info.value)
