@@ -100,3 +100,27 @@ class ProjectWorksheetLine(models.Model):
                 "date": self.date,
             }
         )
+
+    @api.constrains("task_id")
+    def _check_task_stage_allows_timesheets(self):
+        for line in self:
+            line._validate_line_task_stage()
+
+    def _validate_line_task_stage(self):
+        self.ensure_one()
+        if not self.task_id:
+            return
+        stage = self.task_id.stage_id
+        # Replace `allow_timesheets` with the exact boolean field governing
+        # timesheet stage validation in your environment if a duplicate label exists.
+        if stage and not stage.allow_timesheet:
+            raise ValidationError(
+                _(
+                    "You cannot log time on task '%(task)s' because its stage "
+                    "'%(stage)s' does not allow timesheets."
+                )
+                % {
+                    "task": self.task_id.display_name,
+                    "stage": stage.display_name,
+                }
+            )

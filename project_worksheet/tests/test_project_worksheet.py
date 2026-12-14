@@ -46,13 +46,20 @@ class TestProjectWorksheet(TransactionCase):
         })
 
     def _create_worksheet_line(self):
-        self.env["project.worksheet.line"].create({
+        return self.env["project.worksheet.line"].create({
             "worksheet_id": self.worksheet.id,
             "employee_id": self.employee.id,
             "task_id": self.task.id,
             "name": "Installation",
             "unit_amount": 5.0,
             "date": fields.Date.today(),
+        })
+
+    def _create_stage(self, name, allow_timesheets):
+        # Adjust field name if a custom boolean field governs stage timesheet validation
+        return self.env["project.task.type"].create({
+            "name": name,
+            "allow_timesheets": allow_timesheets,
         })
 
     def test_worksheet_total_hours(self):
@@ -148,3 +155,24 @@ class TestProjectWorksheet(TransactionCase):
         self._create_timesheet_sheet(state="done")
         with pytest.raises(ValidationError):
             self.worksheet.action_send_to_client()
+
+    def test_task_in_allowed_stage_can_be_saved(self):
+        self.task.stage_id = self._create_stage("In Progress", True)
+        line = self._create_worksheet_line()
+        assert line.task_id == self.task
+
+    def test_task_in_done_stage_raises_validation_error(self):
+        self.task.stage_id = self._create_stage("Done", False)
+        with pytest.raises(ValidationError) as exc_info:
+            self._create_worksheet_line()
+        assert self.task.name in str(exc_info.value)
+        assert "Done" in str(exc_info.value)
+
+    def test_stage_change_before_approval_blocks_generation(self):
+        self.task.stage_id = self._create_stage("In Progress", True)
+        line = self._create_worksheet_line()
+        self.task.stage_id = self._create_stage("Done", False)
+        with pytest.raises(ValidationError) as exc_info:
+            self.worksheet.action_supervisor_approve()
+        assert line.name in str(exc_info.value)
+        assert self.task.name in str(exc_info.value)
